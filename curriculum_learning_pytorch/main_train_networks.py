@@ -9,6 +9,7 @@ import numpy as np
 
 import os.path
 import sys
+import torch
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import datasets.cifar100_subset
@@ -132,30 +133,51 @@ def load_model():
 
 def load_order(order_name, dataset):
     classic_networks = ["vgg16", "vgg19", "inception", "xception", "resnet"]
+    
     if order_name in classic_networks:
         network_name = order_name
-        # cached transfer values / svm scores live in a per-dataset directory
         dataset.data_dir = os.path.join("./data/", dataset.name + r"/")
         if not os.path.exists(dataset.data_dir):
             os.makedirs(dataset.data_dir)
-        if not transfer_learning.svm_scores_exists(dataset,
-                                                   network_name=network_name):
+            
+        if not transfer_learning.svm_scores_exists(dataset, network_name=network_name):
             if order_name == "inception":
                 (transfer_values_train, transfer_values_test) = transfer_learning.get_transfer_values_inception(dataset)
-    
             else:
-                (transfer_values_train, transfer_values_test) = transfer_learning.get_transfer_values_classic_networks(dataset,
-                                                                                                                       network_name)
+                (transfer_values_train, transfer_values_test) = transfer_learning.get_transfer_values_classic_networks(dataset, network_name)
         else:
             (transfer_values_train, transfer_values_test) = (None, None)
 
-        train_scores, test_scores = transfer_learning.get_svm_scores(transfer_values_train, dataset.y_train,
-                                                                     transfer_values_test, dataset.y_test, dataset,
-                                                                     network_name=network_name)
+        train_scores, test_scores = transfer_learning.get_svm_scores(
+            transfer_values_train, dataset.y_train,
+            transfer_values_test, dataset.y_test, dataset,
+            network_name=network_name
+        )
         order = transfer_learning.rank_data_according_to_score(train_scores, dataset.y_train)
+
+    elif order_name in ["dsv_low_to_high", "dsv_high_to_low"]:
+        pt_file = "result_cifar100_subset_16.pt"
+        if not os.path.exists(pt_file):
+            raise FileNotFoundError(
+                f"Filtered subset file not found at: {pt_file}. "
+                "Please run filter_dsv_subset.py first to create and align it."
+            )
+            
+        data_dict = torch.load(pt_file, map_location="cpu")
+        c_values = data_dict['c']
         
+        if torch.is_tensor(c_values):
+            c_values = c_values.numpy()
+            
+        if order_name == "dsv_low_to_high":
+            # Ascending: Low c_i (easiest) -> High c_i (hardest)
+            order = np.argsort(c_values)
+        else:
+            # Descending: High c_i (hardest) -> Low c_i (easiest)
+            order = np.argsort(c_values)[::-1]
+            
     else:
-        print("do not support order: %s" % args.order)
+        print("do not support order: %s" % order_name)
         raise ValueError
     
     return order
@@ -217,6 +239,67 @@ def graph_from_history(history, plot_train=False, plot_test=True):
     axs.set_ylabel("accuracy")
     plt.legend()
 #    axs.legend(loc="best")
+
+def plot_all_results(dataset_name="cifar100_subset_16", model_name="stVGG", save_dir="."):
+    """
+    Plots test accuracy comparison curves for the history files in the root folder.
+    """
+    # Mapping from history file prefix to display label and style
+    history_files = {
+        "small_mammals_dsv_low_to_high_history": {"label": "DSV (Easy -> Hard)", "color": "crimson", "linestyle": "-"},
+        "small_mammals_dsv_high_to_low_history": {"label": "DSV (Hard -> Easy)", "color": "darkorange", "linestyle": "-."},
+        "small_mammals_curriculum_history": {"label": "Curriculum (Inception)", "color": "blue", "linestyle": "-"},
+        "small_mammals_random_history": {"label": "Random Order", "color": "black", "linestyle": "--"},
+        "small_mammals_vanilla_history": {"label": "Vanilla (Standard SGDR)", "color": "purple", "linestyle": ":"},
+        "small_mammals_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-."}
+    }
+
+    plt.figure(figsize=(10, 6))
+    plt.title(f"Curriculum Learning Comparison - {dataset_name} ({model_name})", fontsize=14)
+    plt.xlabel("Evaluation Step / Pacing Phase", fontsize=12)
+    plt.ylabel("Test Accuracy (%)", fontsize=12)
+
+    loaded_any = False
+
+    for file_name, style in history_files.items():
+        file_path = os.path.join(save_dir, file_name)
+
+        if not os.path.exists(file_path):
+            continue
+
+        try:
+            with open(file_path, "rb") as f:
+                history = pickle.load(f)
+
+            # Handle dictionary vs list history formats
+            if isinstance(history, dict):
+                acc_values = history.get("test_acc", history.get("val_acc", history.get("acc", [])))
+            elif isinstance(history, list):
+                acc_values = history
+            else:
+                continue
+
+            if len(acc_values) > 0:
+                plt.plot(acc_values, label=style["label"], color=style["color"], linestyle=style["linestyle"], linewidth=2)
+                loaded_any = True
+                print(f"Successfully loaded: {file_name}")
+
+        except Exception as e:
+            print(f"Could not read {file_name}: {e}")
+
+    if not loaded_any:
+        print("[Error] Could not find or read any history files in the directory.")
+        plt.close()
+        return
+
+    plt.grid(True, linestyle=":", alpha=0.6)
+    plt.legend(loc="lower right", fontsize=11)
+    plt.tight_layout()
+    
+    output_plot = "comparison_small_mammals.png"
+    plt.savefig(output_plot, dpi=300)
+    print(f"\n--> Success! Plot saved to: {os.path.abspath(output_plot)}")
+    plt.show()
 
 def run_expriment(args):
     dataset = load_dataset(args.dataset)

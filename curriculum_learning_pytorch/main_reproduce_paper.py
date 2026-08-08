@@ -7,7 +7,7 @@ Created on Thu May 30 16:53:30 2019
 """
 
 from argparse import Namespace
-from main_train_networks import run_expriment
+from main_train_networks import plot_all_results, run_expriment
 
 
 def curriculum_small_mammals(repeats, output_path=""):
@@ -202,10 +202,54 @@ def curriculum_cifar100_st_vgg(repeats, output_path=""):
     
     run_expriment(args)
 
+def dsv_low_to_high_small_mammals(repeats, output_path=""):
+    args = Namespace(dataset="cifar100_subset_16",
+                     model='stVGG',
+                     output_path=output_path,
+                     verbose=False,
+                     optimizer="sgd",
+                     curriculum="curriculum",
+                     batch_size=100,
+                     num_epochs=140,
+                     learning_rate=0.03,
+                     lr_decay_rate=1.1,
+                     minimal_lr=1e-4,
+                     lr_batch_size=100,
+                     batch_increase=100,
+                     increase_amount=1.9,
+                     starting_percent=0.04,
+                     order="dsv_low_to_high",       # Ascending c_i ordering
+                     test_each=50,
+                     repeats=repeats,
+                     balance=True)
+    run_expriment(args)
 
+
+def dsv_high_to_low_small_mammals(repeats, output_path=""):
+    args = Namespace(dataset="cifar100_subset_16",
+                     model='stVGG',
+                     output_path=output_path,
+                     verbose=False,
+                     optimizer="sgd",
+                     curriculum="curriculum",
+                     batch_size=100,
+                     num_epochs=140,
+                     learning_rate=0.03,
+                     lr_decay_rate=1.1,
+                     minimal_lr=1e-4,
+                     lr_batch_size=100,
+                     batch_increase=100,
+                     increase_amount=1.9,
+                     starting_percent=0.04,
+                     order="dsv_high_to_low",      # Descending c_i ordering
+                     test_each=50,
+                     repeats=repeats,
+                     balance=True)
+    run_expriment(args)
+    
 if __name__ == "__main__":
     
-    output_path = ""
+    output_path = "small_mammals_run"
     num_repeats = 1
     
 #    import datasets.cifar100
@@ -217,12 +261,17 @@ if __name__ == "__main__":
 #    vanilla_cifar10_st_vgg(num_repeats, output_path=output_path)
 #    curriculum_cifar10_st_vgg(num_repeats, output_path=output_path)
 #    vanilla_cifar100_st_vgg(num_repeats, output_path=output_path)
-    curriculum_cifar100_st_vgg(num_repeats, output_path=output_path)
+ #   curriculum_cifar100_st_vgg(num_repeats, output_path=output_path)
     
     # case 1
-#    curriculum_small_mammals(num_repeats, output_path=output_path)
-#    vanilla_small_mammals(num_repeats, output_path=output_path)
-#    anti_curriculum_small_mammals(num_repeats, output_path=output_path)
-#    random_small_mammals(num_repeats, output_path=output_path)
+    # curriculum_small_mammals(num_repeats, output_path="small_mammals_curriculum")
+    # vanilla_small_mammals(num_repeats, output_path="small_mammals_vanilla")
+    # anti_curriculum_small_mammals(num_repeats, output_path="small_mammals_anti")
+    # random_small_mammals(num_repeats, output_path="small_mammals_random")
+
+    # Run DSV Curriculum (Low c_i to High c_i)
+    #dsv_low_to_high_small_mammals(num_repeats, output_path="small_mammals_dsv_low_to_high")
     
-    
+    # Run DSV Anti-Curriculum (High c_i to Low c_i)
+    #dsv_high_to_low_small_mammals(num_repeats, output_path="small_mammals_dsv_high_to_low")
+    plot_all_results('cifar100_subset_16', 'stVGG')    
