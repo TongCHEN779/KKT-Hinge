@@ -1,6 +1,8 @@
 Curriculum/data/
 Curriculum/result_cifar10.ptcurriculum_learning_pytorch/data/
 curriculum_learning_pytorch/result_cifar100.pt
+curriculum_learning_pytorch/result_cifar10.pt
+
 curriculum_learning_pytorch/data/
 __pycache__/
 *.pyc
