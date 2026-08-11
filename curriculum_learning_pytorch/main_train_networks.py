@@ -108,8 +108,11 @@ def data_function_from_input(curriculum, batch_size,
 
 
 def load_dataset(dataset_name):
-    
-    if dataset_name.startswith('cifar100_subset'):
+    if dataset_name == "small_mammals":
+        dataset = datasets.cifar100_subset.Cifar100_Subset(supeclass_idx=16, normalize=False)
+        dataset.name = "small_mammals"  # Force standard naming for downstream tasks
+        
+    elif dataset_name.startswith('cifar100_subset'):
         superclass_idx = int(dataset_name[len("cifar100_subset_"):])
         dataset = datasets.cifar100_subset.Cifar100_Subset(supeclass_idx=superclass_idx,
                                                   normalize=False)
@@ -156,13 +159,7 @@ def load_order(order_name, dataset):
         order = transfer_learning.rank_data_according_to_score(train_scores, dataset.y_train)
 
     elif order_name in ["dsv_low_to_high", "dsv_high_to_low"]:
-        # Dynamically select dataset file
-        if "cifar100" in dataset.name:
-            pt_file = "result_cifar100_subset_16.pt"
-        elif "cifar10" in dataset.name:
-            pt_file = "result_cifar10_aligned.pt"
-        else:
-            pt_file = f"result_{dataset.name}.pt"
+        pt_file = "result_cifar10_aligned.pt" if dataset.name == "cifar10" else f"result_{dataset.name}.pt"
             
         if not os.path.exists(pt_file):
             raise FileNotFoundError(f"DSV file not found at: {pt_file}")
@@ -171,15 +168,48 @@ def load_order(order_name, dataset):
         c_values = data_dict['c']
         
         if torch.is_tensor(c_values):
-            c_values = c_values.numpy()
+            c_values = c_values.numpy().squeeze()
             
         if order_name == "dsv_low_to_high":
-            # Ascending: Low c_i (easiest) -> High c_i (hardest)
             order = np.argsort(c_values)
         else:
-            # Descending: High c_i (hardest) -> Low c_i (easiest)
             order = np.argsort(c_values)[::-1]
+
+    elif order_name == "dsv_easiness_product":
+        # Resolve DSV file cleanly
+        pt_file = "result_cifar10_aligned.pt" if dataset.name == "cifar10" else f"result_{dataset.name}.pt"
             
+        if not os.path.exists(pt_file):
+            raise FileNotFoundError(f"DSV file not found at: {pt_file}")
+            
+        data_dict = torch.load(pt_file, map_location="cpu")
+        c_values = data_dict['c']
+        if torch.is_tensor(c_values):
+            c_values = c_values.numpy().squeeze()
+
+        # 2. Load Inception SVM scores
+        dataset.data_dir = os.path.join("./data/", dataset.name + r"/")
+        if not transfer_learning.svm_scores_exists(dataset, network_name="inception"):
+            (transfer_values_train, transfer_values_test) = transfer_learning.get_transfer_values_inception(dataset)
+        else:
+            (transfer_values_train, transfer_values_test) = (None, None)
+
+        train_scores, _ = transfer_learning.get_svm_scores(
+            transfer_values_train, dataset.y_train,
+            transfer_values_test, dataset.y_test, dataset,
+            network_name="inception"
+        )
+        easiness_scores = np.array(train_scores).squeeze()
+
+        # 3. Extract 1D confidence score for each sample's true class label
+        if easiness_scores.ndim == 2:
+            y_train = np.array(dataset.y_train if hasattr(dataset, 'y_train') else dataset.targets)
+            easiness_scores = easiness_scores[np.arange(len(easiness_scores)), y_train]
+
+        # 4. Element-wise product and descending sort
+        composite_score = c_values * easiness_scores
+        order = np.argsort(composite_score)[::-1]
+        
     else:
         print("do not support order: %s" % order_name)
         raise ValueError
@@ -249,16 +279,17 @@ def plot_all_results(dataset_name="cifar10", model_name="stVGG", save_dir="."):
     Plots test accuracy comparison curves for history files dynamically
     based on dataset_name.
     """
-    prefix = dataset_name
+    prefix = dataset_name # Clean 1:1 mapping
 
     # Mapping relative to dynamic dataset prefix
     history_files = {
-        f"{prefix}_dsv_low_to_high_history": {"label": "DSV (Easy -> Hard)", "color": "crimson", "linestyle": "-"},
-        f"{prefix}_dsv_high_to_low_history": {"label": "DSV (Hard -> Easy)", "color": "darkorange", "linestyle": "-."},
-        f"{prefix}_curriculum_history": {"label": "Curriculum (Inception)", "color": "blue", "linestyle": "-"},
-        f"{prefix}_random_history": {"label": "Random Order", "color": "black", "linestyle": "--"},
-        f"{prefix}_vanilla_history": {"label": "Vanilla (Standard SGDR)", "color": "purple", "linestyle": ":"},
-        f"{prefix}_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-."}
+        f"{prefix}_dsv_easiness_product_history": {"label": "DSV x Easiness", "color": "forestgreen", "linestyle": "-", "marker": "o"},
+        f"{prefix}_dsv_low_to_high_history": {"label": "DSV (Easy -> Hard)", "color": "crimson", "linestyle": "-", "marker": "s"},
+        f"{prefix}_dsv_high_to_low_history": {"label": "DSV (Hard -> Easy)", "color": "darkorange", "linestyle": "-.", "marker": "^"},
+        f"{prefix}_curriculum_history": {"label": "Curriculum (Inception)", "color": "blue", "linestyle": "-", "marker": "d"},
+        f"{prefix}_random_history": {"label": "Random Order", "color": "black", "linestyle": "--", "marker": "x"},
+        f"{prefix}_vanilla_history": {"label": "Vanilla (Standard SGDR)", "color": "purple", "linestyle": ":", "marker": "v"},
+        f"{prefix}_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-.", "marker": "*"},
     }
 
     plt.figure(figsize=(10, 6))
@@ -278,13 +309,22 @@ def plot_all_results(dataset_name="cifar10", model_name="stVGG", save_dir="."):
             with open(file_path, "rb") as f:
                 history = pickle.load(f)
 
-            # Handle dictionary vs list history formats
+            # Handle dict, list of floats, or list of repeat dicts
+            acc_values = []
             if isinstance(history, dict):
                 acc_values = history.get("test_acc", history.get("val_acc", history.get("acc", [])))
-            elif isinstance(history, list):
-                acc_values = history
-            else:
-                continue
+            elif isinstance(history, list) and len(history) > 0:
+                if isinstance(history[0], dict):
+                    # List of dicts per run/repeat
+                    all_accs = [
+                        item.get("test_acc", item.get("val_acc", item.get("acc", [])))
+                        for item in history if isinstance(item, dict)
+                    ]
+                    if all_accs:
+                        acc_values = np.mean(all_accs, axis=0)
+                else:
+                    # Direct list of float scores
+                    acc_values = history
 
             if len(acc_values) > 0:
                 plt.plot(acc_values, label=style["label"], color=style["color"], linestyle=style["linestyle"], linewidth=2)
@@ -390,7 +430,7 @@ def run_expriment(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='')
 
-    parser.add_argument("--dataset", default="cifar100_subset_16", help="dataset to use")
+    parser.add_argument("--dataset", default="small_mammals", help="dataset to use")
     parser.add_argument("--output_path", default=r'', help="where to save the model")
     parser.add_argument("--verbose", default=True, type=bool, help="print more stuff")
     
