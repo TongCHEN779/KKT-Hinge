@@ -244,18 +244,21 @@ def graph_from_history(history, plot_train=False, plot_test=True):
     plt.legend()
 #    axs.legend(loc="best")
 
-def plot_all_results(dataset_name="cifar100_subset_16", model_name="stVGG", save_dir="."):
+def plot_all_results(dataset_name="cifar10", model_name="stVGG", save_dir="."):
     """
-    Plots test accuracy comparison curves for the history files in the root folder.
+    Plots test accuracy comparison curves for history files dynamically
+    based on dataset_name.
     """
-    # Mapping from history file prefix to display label and style
+    prefix = dataset_name
+
+    # Mapping relative to dynamic dataset prefix
     history_files = {
-        "small_mammals_dsv_low_to_high_history": {"label": "DSV (Easy -> Hard)", "color": "crimson", "linestyle": "-"},
-        "small_mammals_dsv_high_to_low_history": {"label": "DSV (Hard -> Easy)", "color": "darkorange", "linestyle": "-."},
-        "small_mammals_curriculum_history": {"label": "Curriculum (Inception)", "color": "blue", "linestyle": "-"},
-        "small_mammals_random_history": {"label": "Random Order", "color": "black", "linestyle": "--"},
-        "small_mammals_vanilla_history": {"label": "Vanilla (Standard SGDR)", "color": "purple", "linestyle": ":"},
-        "small_mammals_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-."}
+        f"{prefix}_dsv_low_to_high_history": {"label": "DSV (Easy -> Hard)", "color": "crimson", "linestyle": "-"},
+        f"{prefix}_dsv_high_to_low_history": {"label": "DSV (Hard -> Easy)", "color": "darkorange", "linestyle": "-."},
+        f"{prefix}_curriculum_history": {"label": "Curriculum (Inception)", "color": "blue", "linestyle": "-"},
+        f"{prefix}_random_history": {"label": "Random Order", "color": "black", "linestyle": "--"},
+        f"{prefix}_vanilla_history": {"label": "Vanilla (Standard SGDR)", "color": "purple", "linestyle": ":"},
+        f"{prefix}_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-."}
     }
 
     plt.figure(figsize=(10, 6))
@@ -292,7 +295,7 @@ def plot_all_results(dataset_name="cifar100_subset_16", model_name="stVGG", save
             print(f"Could not read {file_name}: {e}")
 
     if not loaded_any:
-        print("[Error] Could not find or read any history files in the directory.")
+        print(f"[Error] Could not find or read any history files for prefix '{prefix}' in {save_dir}.")
         plt.close()
         return
 
@@ -300,7 +303,7 @@ def plot_all_results(dataset_name="cifar100_subset_16", model_name="stVGG", save
     plt.legend(loc="lower right", fontsize=11)
     plt.tight_layout()
     
-    output_plot = "comparison_small_mammals.png"
+    output_plot = f"comparison_{prefix}.png"
     plt.savefig(output_plot, dpi=300)
     print(f"\n--> Success! Plot saved to: {os.path.abspath(output_plot)}")
     plt.show()
