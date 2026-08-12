@@ -391,10 +391,48 @@ def dsv_easiness_product_cifar10(repeats, output_path=""):
     run_expriment(args)
     
 if __name__ == "__main__":
-    num_repeats = 1
+    num_repeats = 3
 
-    print("--- Running Small Mammals DSV * Easiness Product Benchmark ---")
+    # print("--- 1/4 Running DSV Low-to-High (Easy -> Hard) ---")
+    # dsv_low_to_high_small_mammals(
+    #     num_repeats, output_path="small_mammals_dsv_low_to_high"
+    # )
 
-    
-    plot_all_results("small_mammals", "stVGG")
+    # print("\n--- 2/4 Running DSV High-to-Low (Hard -> Easy) ---")
+    # dsv_high_to_low_small_mammals(
+    #     num_repeats, output_path="small_mammals_dsv_high_to_low"
+    # )
+
+    # print("\n--- 3/4 Running Standard Inception Curriculum ---")
+    # curriculum_small_mammals(
+    #     num_repeats, output_path="small_mammals_curriculum"
+    # )
+
+    # print("\n--- 4/4 Running Vanilla Baseline ---")
+    # vanilla_small_mammals(num_repeats, output_path="small_mammals_vanilla")
+
+    # print("\n--- Generating Comparison Plot ---")
+    # plot_all_results("small_mammals", "stVGG")
+    print("--- 1/4 Running CIFAR-10 DSV Low-to-High (Easy -> Hard) ---")
+    dsv_low_to_high_cifar10(
+        num_repeats, output_path="cifar10_dsv_low_to_high"
+    )
+
+    print("\n--- 2/4 Running CIFAR-10 DSV High-to-Low (Hard -> Easy) ---")
+    dsv_high_to_low_cifar10(
+        num_repeats, output_path="cifar10_dsv_high_to_low"
+    )
+
+    print("\n--- 3/4 Running CIFAR-10 Standard Inception Curriculum ---")
+    curriculum_cifar10_st_vgg(
+        num_repeats, output_path="cifar10_curriculum"
+    )
+
+    print("\n--- 4/4 Running CIFAR-10 Vanilla Baseline ---")
+    vanilla_cifar10_st_vgg(
+        num_repeats, output_path="cifar10_vanilla"
+    )
+
+    print("\n--- Generating CIFAR-10 Comparison Plot ---")
+    plot_all_results("cifar10", "stVGG")
  

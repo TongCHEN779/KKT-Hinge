@@ -283,13 +283,13 @@ def plot_all_results(dataset_name="cifar10", model_name="stVGG", save_dir="."):
 
     # Mapping relative to dynamic dataset prefix
     history_files = {
-        f"{prefix}_dsv_easiness_product_history": {"label": "DSV x Easiness", "color": "forestgreen", "linestyle": "-", "marker": "o"},
+       # f"{prefix}_dsv_easiness_product_history": {"label": "DSV x Easiness", "color": "forestgreen", "linestyle": "-", "marker": "o"},
         f"{prefix}_dsv_low_to_high_history": {"label": "DSV (Easy -> Hard)", "color": "crimson", "linestyle": "-", "marker": "s"},
         f"{prefix}_dsv_high_to_low_history": {"label": "DSV (Hard -> Easy)", "color": "darkorange", "linestyle": "-.", "marker": "^"},
         f"{prefix}_curriculum_history": {"label": "Curriculum (Inception)", "color": "blue", "linestyle": "-", "marker": "d"},
-        f"{prefix}_random_history": {"label": "Random Order", "color": "black", "linestyle": "--", "marker": "x"},
+       # f"{prefix}_random_history": {"label": "Random Order", "color": "black", "linestyle": "--", "marker": "x"},
         f"{prefix}_vanilla_history": {"label": "Vanilla (Standard SGDR)", "color": "purple", "linestyle": ":", "marker": "v"},
-        f"{prefix}_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-.", "marker": "*"},
+       # f"{prefix}_anti_history": {"label": "Anti-Curriculum", "color": "gray", "linestyle": "-.", "marker": "*"},
     }
 
     plt.figure(figsize=(10, 6))
