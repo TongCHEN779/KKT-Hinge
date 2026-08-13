@@ -159,7 +159,7 @@ def load_order(order_name, dataset):
         order = transfer_learning.rank_data_according_to_score(train_scores, dataset.y_train)
 
     elif order_name in ["dsv_low_to_high", "dsv_high_to_low"]:
-        pt_file = "result_cifar10_aligned.pt" if dataset.name == "cifar10" else f"result_{dataset.name}.pt"
+        pt_file = "result_cifar10.pt" if dataset.name == "cifar10" else f"result_{dataset.name}.pt"
             
         if not os.path.exists(pt_file):
             raise FileNotFoundError(f"DSV file not found at: {pt_file}")
