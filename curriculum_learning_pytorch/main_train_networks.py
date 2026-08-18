@@ -396,7 +396,7 @@ def run_expriment(args):
         train_pytorch_model.compile_model(model,
                                           initial_lr=args.learning_rate,
                                           loss='categorical_crossentropy',
-                                          optimizer="sgd")
+                                          optimizer=getattr(args, "optimizer", "sgd"))
 
 
 
