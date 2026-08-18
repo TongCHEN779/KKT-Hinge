@@ -296,7 +296,7 @@ if __name__ == "__main__":
     dataset = "cifar10"
     scores_file = "result_cifar10.pt"
     num_repeats = 1
-    coreset_budget = 45000
+    coreset_budget = 3000
     opt = "adam"  # Set to "adam" or "sgd"
     
     print("Loading initial dataset to extract labels...")
