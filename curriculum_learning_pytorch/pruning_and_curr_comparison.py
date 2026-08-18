@@ -30,7 +30,8 @@ def plot_coreset_results(dataset_name, save_dir="."):
 
     plt.figure(figsize=(10, 6))
     plt.title(f"Deep Support Vector Curriculum Comparison ({dataset_name})", fontsize=14)
-    plt.xlabel("Evaluation Step", fontsize=12)
+    # Updated the label to "Epoch"
+    plt.xlabel("Epoch", fontsize=12)
     plt.ylabel("Test Accuracy (%)", fontsize=12)
 
     loaded_any = False
@@ -61,7 +62,10 @@ def plot_coreset_results(dataset_name, save_dir="."):
                     acc_values = history
 
             if len(acc_values) > 0:
-                plt.plot(acc_values, label=style["label"], color=style["color"], 
+                # Map the list length to span exactly 140 epochs across the X-axis
+                x_epochs = np.linspace(0, 140, len(acc_values))
+                
+                plt.plot(x_epochs, acc_values, label=style["label"], color=style["color"], 
                          linestyle=style["linestyle"], linewidth=2.5)
                 loaded_any = True
                 print(f"Successfully plotted: {file_name}")
@@ -253,7 +257,7 @@ if __name__ == "__main__":
     scores_file = "result_cifar10.pt"
     num_repeats = 1
     coreset_budget = 45000
-    opt = "adamw"  # Using AdamW for all runs
+    opt = "adam"  # Using Adam for all runs
     
     print("Loading initial dataset to extract labels...")
     orig_ds = main_train_networks.load_dataset(dataset)
