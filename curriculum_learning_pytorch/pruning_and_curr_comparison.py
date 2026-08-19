@@ -10,27 +10,39 @@ from main_train_networks import run_expriment
 
 
 # -----------------------------------------------------------------------------
-# 1. Plotting Function (Updated for 3-Way Comparison)
+# 1. Plotting Function (Updated for 6-Way Comparison)
 # -----------------------------------------------------------------------------
 def plot_coreset_results(dataset_name, save_dir="."):
     """
-    Plots test accuracy comparison curves for the 3 curriculum experiments.
+    Plots test accuracy comparison curves for the 6 experiments:
+    (Full / Random / DSV) x (Standard / Curriculum)
     """
     history_files = {
-        f"{dataset_name}_random_curriculum_45k_history": {
-            "label": "Random Coreset (45k) + Curriculum", "color": "gray", "linestyle": "--"
-        },
-        f"{dataset_name}_dsv_curriculum_45k_history": {
-            "label": "DSV Coreset (45k) + Curriculum", "color": "crimson", "linestyle": "-"
+        # Full Dataset (Vanilla Data)
+        f"{dataset_name}_full_standard_50k_history": {
+            "label": "Full (50k) - Standard", "color": "blue", "linestyle": "--"
         },
         f"{dataset_name}_full_curriculum_50k_history": {
-            "label": "Full Dataset (50k) + Curriculum", "color": "blue", "linestyle": "-."
+            "label": "Full (50k) - Curriculum", "color": "blue", "linestyle": "-"
+        },
+        # Random Pruning
+        f"{dataset_name}_random_standard_45k_history": {
+            "label": "Random (45k) - Standard", "color": "gray", "linestyle": "--"
+        },
+        f"{dataset_name}_random_curriculum_45k_history": {
+            "label": "Random (45k) - Curriculum", "color": "gray", "linestyle": "-"
+        },
+        # DSV Pruning
+        f"{dataset_name}_dsv_standard_45k_history": {
+            "label": "DSV (45k) - Standard", "color": "crimson", "linestyle": "--"
+        },
+        f"{dataset_name}_dsv_curriculum_45k_history": {
+            "label": "DSV (45k) - Curriculum", "color": "crimson", "linestyle": "-"
         },
     }
 
-    plt.figure(figsize=(10, 6))
-    plt.title(f"Deep Support Vector Curriculum Comparison ({dataset_name})", fontsize=14)
-    # Updated the label to "Epoch"
+    plt.figure(figsize=(12, 7))
+    plt.title(f"Pruning & Curriculum Learning Comparison ({dataset_name})", fontsize=14)
     plt.xlabel("Epoch", fontsize=12)
     plt.ylabel("Test Accuracy (%)", fontsize=12)
 
@@ -62,7 +74,6 @@ def plot_coreset_results(dataset_name, save_dir="."):
                     acc_values = history
 
             if len(acc_values) > 0:
-                # Map the list length to span exactly 140 epochs across the X-axis
                 x_epochs = np.linspace(0, 140, len(acc_values))
                 
                 plt.plot(x_epochs, acc_values, label=style["label"], color=style["color"], 
@@ -82,7 +93,7 @@ def plot_coreset_results(dataset_name, save_dir="."):
     plt.legend(loc="lower right", fontsize=11)
     plt.tight_layout()
     
-    output_plot = f"comparison_{dataset_name}_3way_dsv.png"
+    output_plot = f"comparison_{dataset_name}_6way_dsv.png"
     plt.savefig(output_plot, dpi=300)
     print(f"\n--> Success! Plot saved to: {os.path.abspath(output_plot)}")
     plt.show()
@@ -210,7 +221,7 @@ def restore_patch(orig_load_ds, orig_load_order, orig_balance):
 # -----------------------------------------------------------------------------
 # 4. Experiment Wrappers
 # -----------------------------------------------------------------------------
-def run_coreset_curriculum(dataset_name, repeats, coreset_indices, output_path="", optimizer="adamw"):
+def run_experiment_wrapper(dataset_name, repeats, coreset_indices, output_path="", optimizer="adamw", curriculum_mode="curriculum"):
     total_samples = len(coreset_indices)
     
     batch_sz = min(100, max(10, total_samples // 10)) 
@@ -227,7 +238,7 @@ def run_coreset_curriculum(dataset_name, repeats, coreset_indices, output_path="
         output_path=output_path,
         verbose=True,
         optimizer=optimizer,
-        curriculum="curriculum",
+        curriculum=curriculum_mode, # Dynamic assignment for Standard vs Curriculum
         batch_size=batch_sz,
         num_epochs=140,
         learning_rate=lr,
@@ -257,7 +268,7 @@ if __name__ == "__main__":
     scores_file = "result_cifar10.pt"
     num_repeats = 1
     coreset_budget = 45000
-    opt = "adam"  # Using Adam for all runs
+    opt = "adam"  
     
     print("Loading initial dataset to extract labels...")
     orig_ds = main_train_networks.load_dataset(dataset)
@@ -268,14 +279,27 @@ if __name__ == "__main__":
     random_indices = get_balanced_random_coreset_indices(labels, total_budget=coreset_budget)
     full_indices = get_full_dataset_indices(total_samples=50000)
     
-    print(f"\n=== RUN 1: Random Coreset ({coreset_budget}) + Curriculum ({opt}) ===")
-    run_coreset_curriculum(dataset, num_repeats, random_indices, output_path=f"cifar10_random_curriculum_45k", optimizer=opt)
+    # --- RUN GROUP 1: FULL DATASET (VANILLA) ---
+    print(f"\n=== RUN 1/6: Full Dataset (50000) - Standard Training ===")
+    run_experiment_wrapper(dataset, num_repeats, full_indices, output_path=f"{dataset}_full_standard_50k", optimizer=opt, curriculum_mode="vanilla")
 
-    print(f"\n=== RUN 2: DSV Coreset ({coreset_budget}) + Curriculum ({opt}) ===")
-    run_coreset_curriculum(dataset, num_repeats, dsv_indices, output_path=f"cifar10_dsv_curriculum_45k", optimizer=opt)
-    
-    print(f"\n=== RUN 3: Full Dataset (50000) + Curriculum ({opt}) ===")
-    run_coreset_curriculum(dataset, num_repeats, full_indices, output_path=f"cifar10_full_curriculum_50k", optimizer=opt)
+    print(f"\n=== RUN 2/6: Full Dataset (50000) - Curriculum Learning ===")
+    run_experiment_wrapper(dataset, num_repeats, full_indices, output_path=f"{dataset}_full_curriculum_50k", optimizer=opt, curriculum_mode="curriculum")
 
-    print("\n=== Generating Comparison Plot ===")
+    # --- RUN GROUP 2: RANDOM PRUNING ---
+    print(f"\n=== RUN 3/6: Random Coreset ({coreset_budget}) - Standard Training ===")
+    run_experiment_wrapper(dataset, num_repeats, random_indices, output_path=f"{dataset}_random_standard_45k", optimizer=opt, curriculum_mode="vanilla")
+
+    print(f"\n=== RUN 4/6: Random Coreset ({coreset_budget}) - Curriculum Learning ===")
+    run_experiment_wrapper(dataset, num_repeats, random_indices, output_path=f"{dataset}_random_curriculum_45k", optimizer=opt, curriculum_mode="curriculum")
+
+    # --- RUN GROUP 3: DSV PRUNING ---
+    print(f"\n=== RUN 5/6: DSV Coreset ({coreset_budget}) - Standard Training ===")
+    run_experiment_wrapper(dataset, num_repeats, dsv_indices, output_path=f"{dataset}_dsv_standard_45k", optimizer=opt, curriculum_mode="vanilla")
+
+    print(f"\n=== RUN 6/6: DSV Coreset ({coreset_budget}) - Curriculum Learning ===")
+    run_experiment_wrapper(dataset, num_repeats, dsv_indices, output_path=f"{dataset}_dsv_curriculum_45k", optimizer=opt, curriculum_mode="curriculum")
+
+    # --- PLOT RESULTS ---
+    print("\n=== Generating 6-Way Comparison Plot ===")
     plot_coreset_results(dataset)
