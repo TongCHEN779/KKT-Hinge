@@ -15,7 +15,7 @@ from main_train_networks import run_expriment
 def plot_chunk_ablation_results(dataset_name, save_dir="."):
     """
     Plots test accuracy comparison curves for the 4 pruning strategies.
-    All runs use standard/vanilla training.
+    All runs use standard/vanilla training, aligned by absolute batches trained.
     """
     history_files = {
         f"{dataset_name}_chunk_ablation_full_50k_history": {
@@ -34,7 +34,8 @@ def plot_chunk_ablation_results(dataset_name, save_dir="."):
 
     plt.figure(figsize=(10, 6))
     plt.title(f"DSV Pruning Chunk Ablation ({dataset_name} - Vanilla Training)", fontsize=14)
-    plt.xlabel("Epoch", fontsize=12)
+    # 1. Updated X-axis label
+    plt.xlabel("Total Batches Trained", fontsize=12)
     plt.ylabel("Test Accuracy (%)", fontsize=12)
 
     loaded_any = False
@@ -65,9 +66,16 @@ def plot_chunk_ablation_results(dataset_name, save_dir="."):
                     acc_values = history
 
             if len(acc_values) > 0:
-                x_epochs = np.linspace(0, 140, len(acc_values))
+                # 2. Dynamically set total batch limits based on dataset size
+                if "50k" in file_name:
+                    total_batches = 70000  # 140 epochs * 500 batches
+                else:
+                    total_batches = 63000  # 140 epochs * 450 batches
                 
-                plt.plot(x_epochs, acc_values, label=style["label"], color=style["color"], 
+                # 3. Map the X-axis to absolute batches instead of epochs
+                x_batches = np.linspace(0, total_batches, len(acc_values))
+                
+                plt.plot(x_batches, acc_values, label=style["label"], color=style["color"], 
                          linestyle=style["linestyle"], linewidth=2.5)
                 loaded_any = True
                 print(f"Successfully plotted: {file_name}")
@@ -261,32 +269,32 @@ def run_chunk_experiment(dataset_name, repeats, coreset_indices, output_path="",
 # -----------------------------------------------------------------------------
 if __name__ == "__main__":
     dataset = "cifar10"
-    scores_file = "result_cifar10.pt"
-    num_repeats = 1
-    opt = "adam"  
+    # scores_file = "result_cifar10.pt"
+    # num_repeats = 1
+    # opt = "adam"  
     
-    print("Loading initial dataset to extract labels...")
-    orig_ds = main_train_networks.load_dataset(dataset)
-    labels = np.array(orig_ds.y_train if hasattr(orig_ds, 'y_train') else orig_ds.targets)
+    # print("Loading initial dataset to extract labels...")
+    # orig_ds = main_train_networks.load_dataset(dataset)
+    # labels = np.array(orig_ds.y_train if hasattr(orig_ds, 'y_train') else orig_ds.targets)
     
-    # 1. Generate Indices for all 4 combinations
-    indices_full = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="none")
-    indices_prune_top = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="top")
-    indices_prune_mid = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="middle")
-    indices_prune_bot = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="bottom")
+    # # 1. Generate Indices for all 4 combinations
+    # indices_full = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="none")
+    # indices_prune_top = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="top")
+    # indices_prune_mid = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="middle")
+    # indices_prune_bot = get_dsv_chunk_indices(scores_file, labels, chunk_to_prune="bottom")
     
-    # 2. Run Experiments
-    print(f"\n=== RUN 1/4: Full Dataset (50000) ===")
-    run_chunk_experiment(dataset, num_repeats, indices_full, output_path=f"{dataset}_chunk_ablation_full_50k", optimizer=opt)
+    # # 2. Run Experiments
+    # print(f"\n=== RUN 1/4: Full Dataset (50000) ===")
+    # run_chunk_experiment(dataset, num_repeats, indices_full, output_path=f"{dataset}_chunk_ablation_full_50k", optimizer=opt)
 
-    print(f"\n=== RUN 2/4: Pruned Top 10% (45000) ===")
-    run_chunk_experiment(dataset, num_repeats, indices_prune_top, output_path=f"{dataset}_chunk_ablation_prune_top10_45k", optimizer=opt)
+    # print(f"\n=== RUN 2/4: Pruned Top 10% (45000) ===")
+    # run_chunk_experiment(dataset, num_repeats, indices_prune_top, output_path=f"{dataset}_chunk_ablation_prune_top10_45k", optimizer=opt)
     
-    print(f"\n=== RUN 3/4: Pruned Middle 10% (45000) ===")
-    run_chunk_experiment(dataset, num_repeats, indices_prune_mid, output_path=f"{dataset}_chunk_ablation_prune_mid10_45k", optimizer=opt)
+    # print(f"\n=== RUN 3/4: Pruned Middle 10% (45000) ===")
+    # run_chunk_experiment(dataset, num_repeats, indices_prune_mid, output_path=f"{dataset}_chunk_ablation_prune_mid10_45k", optimizer=opt)
 
-    print(f"\n=== RUN 4/4: Pruned Bottom 10% (45000) ===")
-    run_chunk_experiment(dataset, num_repeats, indices_prune_bot, output_path=f"{dataset}_chunk_ablation_prune_bot10_45k", optimizer=opt)
+    # print(f"\n=== RUN 4/4: Pruned Bottom 10% (45000) ===")
+    # run_chunk_experiment(dataset, num_repeats, indices_prune_bot, output_path=f"{dataset}_chunk_ablation_prune_bot10_45k", optimizer=opt)
 
     # 3. Plot Results
     print("\n=== Generating Ablation Comparison Plot ===")

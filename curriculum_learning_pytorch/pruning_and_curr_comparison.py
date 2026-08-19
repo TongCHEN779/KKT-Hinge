@@ -16,6 +16,7 @@ def plot_coreset_results(dataset_name, save_dir="."):
     """
     Plots test accuracy comparison curves for the 6 experiments:
     (Full / Random / DSV) x (Standard / Curriculum)
+    Aligned by absolute batches trained.
     """
     history_files = {
         # Full Dataset (Vanilla Data)
@@ -43,7 +44,8 @@ def plot_coreset_results(dataset_name, save_dir="."):
 
     plt.figure(figsize=(12, 7))
     plt.title(f"Pruning & Curriculum Learning Comparison ({dataset_name})", fontsize=14)
-    plt.xlabel("Epoch", fontsize=12)
+    # 1. Updated X-axis label
+    plt.xlabel("Total Batches Trained", fontsize=12)
     plt.ylabel("Test Accuracy (%)", fontsize=12)
 
     loaded_any = False
@@ -74,9 +76,16 @@ def plot_coreset_results(dataset_name, save_dir="."):
                     acc_values = history
 
             if len(acc_values) > 0:
-                x_epochs = np.linspace(0, 140, len(acc_values))
+                # 2. Dynamically set total batch limits based on dataset size
+                if "50k" in file_name:
+                    total_batches = 70000  # 140 epochs * 500 batches
+                else:
+                    total_batches = 63000  # 140 epochs * 450 batches
                 
-                plt.plot(x_epochs, acc_values, label=style["label"], color=style["color"], 
+                # 3. Map the X-axis to absolute batches instead of epochs
+                x_batches = np.linspace(0, total_batches, len(acc_values))
+                
+                plt.plot(x_batches, acc_values, label=style["label"], color=style["color"], 
                          linestyle=style["linestyle"], linewidth=2.5)
                 loaded_any = True
                 print(f"Successfully plotted: {file_name}")
@@ -270,35 +279,35 @@ if __name__ == "__main__":
     coreset_budget = 45000
     opt = "adam"  
     
-    print("Loading initial dataset to extract labels...")
-    orig_ds = main_train_networks.load_dataset(dataset)
-    labels = np.array(orig_ds.y_train if hasattr(orig_ds, 'y_train') else orig_ds.targets)
+    # print("Loading initial dataset to extract labels...")
+    # orig_ds = main_train_networks.load_dataset(dataset)
+    # labels = np.array(orig_ds.y_train if hasattr(orig_ds, 'y_train') else orig_ds.targets)
     
-    # Generate the 3 index sets
-    dsv_indices = get_balanced_dsv_coreset_indices(scores_file, labels, drop_top_ratio=0.10, total_budget=coreset_budget)
-    random_indices = get_balanced_random_coreset_indices(labels, total_budget=coreset_budget)
-    full_indices = get_full_dataset_indices(total_samples=50000)
+    # # Generate the 3 index sets
+    # dsv_indices = get_balanced_dsv_coreset_indices(scores_file, labels, drop_top_ratio=0.10, total_budget=coreset_budget)
+    # random_indices = get_balanced_random_coreset_indices(labels, total_budget=coreset_budget)
+    # full_indices = get_full_dataset_indices(total_samples=50000)
     
-    # --- RUN GROUP 1: FULL DATASET (VANILLA) ---
-    print(f"\n=== RUN 1/6: Full Dataset (50000) - Standard Training ===")
-    run_experiment_wrapper(dataset, num_repeats, full_indices, output_path=f"{dataset}_full_standard_50k", optimizer=opt, curriculum_mode="vanilla")
+    # # --- RUN GROUP 1: FULL DATASET (VANILLA) ---
+    # print(f"\n=== RUN 1/6: Full Dataset (50000) - Standard Training ===")
+    # run_experiment_wrapper(dataset, num_repeats, full_indices, output_path=f"{dataset}_full_standard_50k", optimizer=opt, curriculum_mode="vanilla")
 
-    print(f"\n=== RUN 2/6: Full Dataset (50000) - Curriculum Learning ===")
-    run_experiment_wrapper(dataset, num_repeats, full_indices, output_path=f"{dataset}_full_curriculum_50k", optimizer=opt, curriculum_mode="curriculum")
+    # print(f"\n=== RUN 2/6: Full Dataset (50000) - Curriculum Learning ===")
+    # run_experiment_wrapper(dataset, num_repeats, full_indices, output_path=f"{dataset}_full_curriculum_50k", optimizer=opt, curriculum_mode="curriculum")
 
-    # --- RUN GROUP 2: RANDOM PRUNING ---
-    print(f"\n=== RUN 3/6: Random Coreset ({coreset_budget}) - Standard Training ===")
-    run_experiment_wrapper(dataset, num_repeats, random_indices, output_path=f"{dataset}_random_standard_45k", optimizer=opt, curriculum_mode="vanilla")
+    # # --- RUN GROUP 2: RANDOM PRUNING ---
+    # print(f"\n=== RUN 3/6: Random Coreset ({coreset_budget}) - Standard Training ===")
+    # run_experiment_wrapper(dataset, num_repeats, random_indices, output_path=f"{dataset}_random_standard_45k", optimizer=opt, curriculum_mode="vanilla")
 
-    print(f"\n=== RUN 4/6: Random Coreset ({coreset_budget}) - Curriculum Learning ===")
-    run_experiment_wrapper(dataset, num_repeats, random_indices, output_path=f"{dataset}_random_curriculum_45k", optimizer=opt, curriculum_mode="curriculum")
+    # print(f"\n=== RUN 4/6: Random Coreset ({coreset_budget}) - Curriculum Learning ===")
+    # run_experiment_wrapper(dataset, num_repeats, random_indices, output_path=f"{dataset}_random_curriculum_45k", optimizer=opt, curriculum_mode="curriculum")
 
-    # --- RUN GROUP 3: DSV PRUNING ---
-    print(f"\n=== RUN 5/6: DSV Coreset ({coreset_budget}) - Standard Training ===")
-    run_experiment_wrapper(dataset, num_repeats, dsv_indices, output_path=f"{dataset}_dsv_standard_45k", optimizer=opt, curriculum_mode="vanilla")
+    # # --- RUN GROUP 3: DSV PRUNING ---
+    # print(f"\n=== RUN 5/6: DSV Coreset ({coreset_budget}) - Standard Training ===")
+    # run_experiment_wrapper(dataset, num_repeats, dsv_indices, output_path=f"{dataset}_dsv_standard_45k", optimizer=opt, curriculum_mode="vanilla")
 
-    print(f"\n=== RUN 6/6: DSV Coreset ({coreset_budget}) - Curriculum Learning ===")
-    run_experiment_wrapper(dataset, num_repeats, dsv_indices, output_path=f"{dataset}_dsv_curriculum_45k", optimizer=opt, curriculum_mode="curriculum")
+    # print(f"\n=== RUN 6/6: DSV Coreset ({coreset_budget}) - Curriculum Learning ===")
+    # run_experiment_wrapper(dataset, num_repeats, dsv_indices, output_path=f"{dataset}_dsv_curriculum_45k", optimizer=opt, curriculum_mode="curriculum")
 
     # --- PLOT RESULTS ---
     print("\n=== Generating 6-Way Comparison Plot ===")
