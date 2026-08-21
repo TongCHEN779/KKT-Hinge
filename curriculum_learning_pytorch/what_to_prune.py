@@ -18,7 +18,7 @@ def plot_chunk_ablation_results(dataset_name, save_dir="."):
     All runs use standard/vanilla training, aligned by absolute batches trained.
     """
     history_files = {
-        f"{dataset_name}_chunk_ablation_full_50k_history": {
+        f"{dataset_name}_full_standard_50k_history": {
             "label": "Full Dataset (50k) - No Pruning", "color": "blue", "linestyle": "--"
         },
         f"{dataset_name}_chunk_ablation_prune_top10_45k_history": {
