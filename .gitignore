@@ -12,4 +12,4 @@ __pycache__/
 .DS_Store
 
 # Data files & checkpoints
-*.tar.gz
+*.tar.gzresults/**/*.pt
