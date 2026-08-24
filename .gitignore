@@ -1,8 +1,10 @@
-Curriculum/data/
-Curriculum/result_cifar10.ptcurriculum_learning_pytorch/data/
 curriculum_learning_pytorch/result_cifar100.pt
+cleaned_curr_learning_setup/result_cifar100.pt
 
 curriculum_learning_pytorch/data/
+cleaned_curr_learning_setup/data/
+
+
 __pycache__/
 *.pyc
 
