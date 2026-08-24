@@ -9,13 +9,9 @@ applications, one per app folder.
 ```
 DSV/
 ├── dsv_models.py          # SHARED network architectures + build_model() (used by App1 & App2)
-├── data/                  # SHARED datasets (downloaded once)
-├── checkpoints/           # SHARED trained models + experiment outputs
-├── results/               # SHARED score files: results/<dataset>/result.pt  (from App1)
 ├── App1_coreset/          # score computation + coreset selection
 ├── App2_pruning_curriculum/  # pruned-dataset + curriculum training
 ├── App3_forget/           # forgettability / unlearning
-└── paper/                 # LaTeX write-up (ICLR)
 ```
 
 ## The three applications
@@ -40,10 +36,6 @@ Measures how hard a subset is to unlearn as the accuracy gap `F(U) = acc(S) − 
 * **`dsv_models.py`** — one definition of every architecture (`CIFAR10Net`, `MNISTNet`,
   ResNets, timm) plus `build_model(dataset)`. App1 and App2 build the **same** networks from it,
   so their results are architecture-matched.
-* **`data/`, `checkpoints/`, `results/`** — shared folders at this root. App1 and App3 read
-  `data/` and `checkpoints/` (symlinked into their folders); App2 reads them via `--data_root` /
-  `--scores_dir` / `--output_dir` flags (defaulting here). Datasets download once; score files
-  live in `results/<dataset>/`.
 
 ## End-to-end (CIFAR-10)
 
