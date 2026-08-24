@@ -13,3 +13,4 @@ __pycache__/
 
 # Data files & checkpoints
 *.tar.gzresults/**/*.pt
+results/**/*.pt
