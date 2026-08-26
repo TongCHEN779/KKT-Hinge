@@ -1,152 +1,82 @@
-# App1 — Coreset selection by boundary scores
+# App1 — Boundary scores & coreset selection
 
-## Overview
+A trained network implicitly defines a max-margin classifier (SVM) in its penultimate feature
+space φ(x). Each training point gets a **boundary-proximity score** `c_i`. App1 computes that
+score two ways and uses it to select coresets and probe the support-vector structure.
 
-A neural network trained on a dataset implicitly defines a max-margin classifier
-(an SVM) in the feature space of its penultimate layer φ(x).  Each training point
-gets a **dual coefficient** `c_i` — its boundary-proximity score: large near the
-decision margin (the support vectors), zero deep in the class interior.
+## Two scores
 
-This pipeline (1) trains a model, (2) solves the **exact** SVM dual to get `c_i`
-for every training point, and (3) uses those scores to select **coresets** and
-measures how well a fresh model trained on each coreset generalises.
+| Script | Score | Distribution | Use for |
+|--------|-------|--------------|---------|
+| `solve_kkt_qp.py`     | **exact** QP dual `c_i = Σ_k α_i^{(k)}` | sparse — ~most points exactly 0, integer-valued (count of classes a point is a bound SV in) | **pruning / unlearning** (crisp SV structure) |
+| `solve_proxy_score.py`| **graded** margin proxy `exp(−max(0,m_min)²/σ²)+1e-3·σ(−m_min/σ)` | continuous in (0,1] | **coreset selection** (quantile/medium can spread) |
 
----
+The exact dual is ideal for support-vector-based tasks, but its ~99% zeros make spread-based
+coreset selection degenerate; the graded proxy (an exact port of the old `proxy_coreset_scores`)
+ranks every point continuously. Scores are written per-dataset to
+`results/exact/<dataset>/` and `results/proxy/<dataset>/` respectively.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `../dsv_models.py` | **Shared** model architectures + `build_model()` (at the DSV root; used by App1 **and** App2) |
-| `train_hinge.py`  | Train a model (hinge / CE / label-smoothed CE / focal) on any supported dataset → checkpoint |
-| `data_utils.py`   | Dataset loading, normalisation stats, num-classes, input shapes |
-| `eval_ckpt.py`    | Load a checkpoint and rebuild the right architecture per dataset (`.phi(x)` interface) |
-| `solve_kkt_qp.py` | Solve the exact QP dual → per-point scores `c_i`, saved as a `result.pt` |
-| `eval_coreset.py` | `result.pt` → select coreset → train fresh model → clean-test-accuracy table |
+| `../dsv_models.py` | **shared** architectures + `build_model()` (used by App1 and App2) |
+| `train_hinge.py`   | train a model (hinge / CE / …) on any supported dataset → checkpoint |
+| `data_utils.py`    | datasets, normalisation stats, num-classes, input shapes |
+| `eval_ckpt.py`     | load a checkpoint, rebuild the right architecture, extract φ |
+| `solve_kkt_qp.py`  | exact QP dual `c_i` → `results/exact/<dataset>/result.pt` |
+| `solve_proxy_score.py` | graded margin proxy → `results/proxy/<dataset>/result.pt` |
+| `eval_coreset.py`  | `result.pt` → region-selected coreset → train → accuracy table |
+| `eval_sv_split.py` | support-vector vs non-SV vs size-matched random vs full |
 
-Shared `data/` and `checkpoints/` live one level up (`../data`, `../checkpoints`)
-and are symlinked into this folder, so the default paths resolve when you **run
-from the DSV root**.
+Shared `data/` and `checkpoints/` live one level up and are symlinked in, so default paths work
+when you **run from the DSV root**. Datasets: `mnist, fashionmnist, cifar10, cifar100, svhn,
+tinyimagenet, imagenet`.
 
-Supported datasets: `mnist`, `fashionmnist`, `cifar10`, `cifar100`, `svhn`,
-`tinyimagenet`, `imagenet`.
+## Pipeline
 
----
-
-## Step 1 — Train a model
-
-```bash
-# MNIST (fast on CPU)
-python App1_coreset/train_hinge.py --dataset mnist --loss ce \
-    --epochs 15 --feature_dim 128 --save checkpoints/mnist_ce.pt
-
-# CIFAR-10 (GPU recommended)
+### 1. Train a model
+```
 python App1_coreset/train_hinge.py --dataset cifar10 --loss hinge \
     --epochs 40 --feature_dim 128 --save checkpoints/cifar10_hinge.pt
 ```
 
-Loss options: `--loss {hinge, ce, ce_ls, focal}`.  For larger datasets you can
-fine-tune a pretrained backbone with `--pretrained --arch resnet18`.  Checkpoints
-store `{model_state, args, epoch, best_acc}`.
-
----
-
-## Step 2 — Solve exact boundary scores `c_i`
-
-Straight from the dataset + checkpoint (no intermediate file needed):
-
-```bash
-python App1_coreset/solve_kkt_qp.py --dataset mnist \
-    --ckpt checkpoints/mnist_ce.pt --solver OSQP
+### 2. Compute scores
 ```
-
-The score is the dual of the network's implicit SVM, solved on the features φ(x)
-(not raw pixels), so a trained checkpoint is required.  Outputs land in
-`results/<dataset>/` by default:
-
-| File | Content |
-|------|---------|
-| `result.pt` | keys `x` / `labels` / `c` (= exact `c_i`) / `config` — the scored pool |
-| `c_qp.npy`  | raw score vector, aligned to the pool order (`== result.pt["c"]`) |
-| `c_qp_hist.png` | histogram of the scores |
-
-Other input modes:
-
-```bash
-# your own precomputed features (recommended for imagenet-scale)
-python App1_coreset/solve_kkt_qp.py --features phi.npy --labels y.npy --balanced --solver OSQP
-# from an existing result.pt
-python App1_coreset/solve_kkt_qp.py --result results/mnist/result.pt --solver OSQP
+# exact (pruning / unlearning) -> results/exact/cifar10/
+python App1_coreset/solve_kkt_qp.py --dataset cifar10 --ckpt checkpoints/cifar10_hinge.pt --solver OSQP
+# graded proxy (coreset selection) -> results/proxy/cifar10/
+python App1_coreset/solve_proxy_score.py --dataset cifar10 --ckpt checkpoints/cifar10_hinge.pt
 ```
+Each writes `result.pt` (keys `x`/`labels`/`c`, a drop-in for the eval scripts) plus a `.npy` and
+a histogram.
 
-Tip: add `--balanced` for many-class one-vs-rest (e.g. cifar100); lower
-`--phi-batch` for large inputs.
-
----
-
-## Step 3 — Select a coreset, train, evaluate
-
-One command goes from `result.pt` to the full (mode × k) accuracy table:
-
-```bash
-python App1_coreset/eval_coreset.py --result results/mnist/result.pt --dataset mnist \
-    --k 1,10,50 --modes rand,top,medium,bottom,even,quantile
+### 3. Coreset selection → accuracy table
 ```
-
-For each selection mode and each budget `k` (images per class) it selects a
-balanced coreset by `c_i`, trains a **fresh** model, and reports clean test
-accuracy.  It writes a CSV, and a LaTeX table with `--latex out.tex`.
-
-**Selection modes** (per class, over points sorted by score):
-
-| Mode | Keeps |
-|------|-------|
-| `rand`     | random k per class (baseline; averaged over `--trials` seeds) |
-| `top`      | highest `c` — closest to the margin (support vectors) |
-| `bottom`   | lowest `c` — deep interior |
-| `medium`   | middle of the `c` distribution |
-| `even`     | ⅓ top + ⅓ middle + ⅓ bottom |
-| `quantile` | k points at evenly spaced **ranks** of `c` (uniform in the CDF) |
-| `uniform`  | k points at evenly spaced **values** of `c` in `[c_min, c_max]` |
-
-Each cell is the best clean test accuracy over a small hyperparameter grid
-(lr × batch × weight-decay × epochs); pass `--quick` for a single fast config.
-
-**Matching the full-dataset architecture.**  The fresh net trained on each coreset
-must match the net the full dataset used, or the comparison is confounded by
-capacity.  `eval_coreset.py` resolves `feature_dim` as: explicit `--feature-dim`
-→ the `--ckpt` checkpoint's saved value → the `result.pt` config → `128`
-(`train_hinge.py`'s default).  Pass the full-data checkpoint for an exact match:
-
-```bash
-python App1_coreset/eval_coreset.py --result results/cifar10/result.pt \
-    --dataset cifar10 --ckpt checkpoints/cifar10_hinge.pt
+python App1_coreset/eval_coreset.py --result results/proxy/cifar10/result.pt --dataset cifar10 \
+    --modes rand,top,medium,bottom,quantile --trials 3
 ```
+For each region (top / medium / bottom / even / quantile / uniform) and budget `--k` (images per
+class) it selects a balanced coreset by `c_i`, trains a **fresh net of the full-data architecture**,
+sweeps a hyperparameter grid, and reports the **best-mean config's mean ± std** over `--trials`
+seeds (the coreset's best attainable accuracy). Selection is the faithful `select_balanced_topk`;
+`--optimizers adamw sgd` matches the old `sweep_eval` grid. Outputs go to
+`tables/<method>/coreset_eval_<dataset>.csv` and `tables/<method>/coreset_<dataset>.tex` (the
+paper Table-1 row block), where `method` (exact / proxy) is auto-detected from the score file.
+Use `--trials 1` to reproduce the old single-seed max-over-grid numbers; `--quick` for a single
+config.
 
----
-
-## Architecture contract
-
-Every model exposes:
-
-- `model.phi(x)`     → feature map `(B, D)`
-- `model.classifier` → `nn.Linear(D, K, bias=False)`
-- `model.w_L`        → last-layer weight `(K, D)`
-- `model(x)`         → logits `(B, K)`
-
-`eval_ckpt.build_model(dataset)` returns the right one per dataset (MNISTNet for
-mnist/fashionmnist, CIFAR10Net for cifar10/cifar100/svhn, TinyImageNetResNet,
-ImageNetResNet, or a timm backbone for `--pretrained`).
-
----
-
-## End-to-end example (CIFAR-10, from the DSV root)
-
-```bash
-python App1_coreset/train_hinge.py --dataset cifar10 --loss hinge \
-    --epochs 40 --feature_dim 128 --save checkpoints/cifar10_hinge.pt
-python App1_coreset/solve_kkt_qp.py --dataset cifar10 \
-    --ckpt checkpoints/cifar10_hinge.pt --solver OSQP        # -> results/cifar10/result.pt
-python App1_coreset/eval_coreset.py --result results/cifar10/result.pt \
-    --dataset cifar10 --ckpt checkpoints/cifar10_hinge.pt --latex cifar10_table.tex
+### 4. Support-vector split (exact score)
 ```
+python App1_coreset/eval_sv_split.py --result results/exact/cifar10/result.pt \
+    --dataset cifar10 --ckpt checkpoints/cifar10_hinge.pt --tol 1e-6
+```
+Trains (single config, inherited from the checkpoint; mean ± std over seeds) on: full data,
+support-vectors `{c>tol}`, non-support-vectors `{c≤tol}`, and **class-wise size-matched** random
+subsets for each. Writes `tables/<method>/sv_split_<dataset>.csv`.
+
+## Architecture matching
+The fresh net trained on each coreset uses the same architecture as the full-data model; `eval_*`
+resolve `feature_dim` from `--feature-dim` → the `--ckpt` args → the `result.pt` config → `128`.
+`eval_ckpt.build_model` picks MNISTNet (mnist/fashionmnist), CIFAR10Net (cifar10/cifar100/svhn),
+TinyImageNetResNet, ImageNetResNet, or a timm backbone.

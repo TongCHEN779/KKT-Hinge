@@ -277,8 +277,8 @@ def run(a):
         print(f"Spearman(c_qp, gradient c_i) = {spearmanr(c_qp, c_grad).correlation:+.3f}")
 
     # ---- outputs go into a per-dataset folder so a sweep doesn't overwrite itself ----
-    if a.out_dir is None:                            # auto: results/<dataset>
-        a.out_dir = os.path.join("results", _dataset_tag(a, res))
+    if a.out_dir is None:                            # auto: results/exact/<dataset>
+        a.out_dir = os.path.join("results", "exact", _dataset_tag(a, res))
         print(f"[out-dir] {a.out_dir}  (auto, per-dataset; pass --out-dir to override)")
     out_dir = a.out_dir
     os.makedirs(out_dir, exist_ok=True)
@@ -341,7 +341,7 @@ if __name__ == "__main__":
     p.add_argument("--out-dir", dest="out_dir", default=None,
                    help="folder for all outputs: result.pt (exact scores in the previous-scores "
                         "format), the raw c_qp .npy, and the histogram. Default: "
-                        "results/<dataset> (per-dataset, so a sweep won't overwrite itself)")
+                        "results/exact/<dataset> (proxy scores go to results/proxy/<dataset>)")
     p.add_argument("--out", default="c_qp.npy", help="filename for the raw scores .npy inside --out-dir")
     a = p.parse_args()
     if not (a.result or (a.features and a.labels) or (a.dataset and a.ckpt)):

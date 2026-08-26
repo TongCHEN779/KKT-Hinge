@@ -170,7 +170,12 @@ class _DSVModelLib:
         return model
 
 
+NET_KIND = "dsv"   # "dsv" = shared App1 architectures; "stvgg" = original Cifar100Net (small VGG)
+
+
 def load_model():
+    if NET_KIND == "stvgg":
+        return models.cifar100_model.Cifar100_Model()
     return _DSVModelLib()
 
 

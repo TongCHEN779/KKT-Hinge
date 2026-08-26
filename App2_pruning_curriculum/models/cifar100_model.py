@@ -18,7 +18,7 @@ ACTIVATIONS = {
 
 class Cifar100Net(nn.Module):
     def __init__(self, n_classes=5, activation='elu', dropout_1_rate=0.25,
-                 dropout_2_rate=0.5, batch_norm=False):
+                 dropout_2_rate=0.5, batch_norm=False, input_size=32):
         super().__init__()
         act = ACTIVATIONS[activation]
 
@@ -39,7 +39,11 @@ class Cifar100Net(nn.Module):
             in_ch = out_ch
         self.features = nn.Sequential(*features)
 
-        classifier = [nn.Flatten(), nn.Linear(256 * 2 * 2, 512)]
+        # Size the classifier to the ACTUAL flattened feature dim for this input size
+        # (256*2*2=1024 for 32x32 CIFAR; 256*1*1=256 for 28x28 MNIST/FashionMNIST).
+        with torch.no_grad():
+            flat = self.features(torch.zeros(1, 3, input_size, input_size)).numel()
+        classifier = [nn.Flatten(), nn.Linear(flat, 512)]
         if batch_norm:
             classifier.append(nn.BatchNorm1d(512))
         classifier += [act(), nn.Dropout(dropout_2_rate),
@@ -58,10 +62,15 @@ class Cifar100_Model(ModelLib.ModelLib):
                                reg_factor=50e-4, bias_reg_factor=None,
                                batch_norm=False):
         n_classes = dataset.n_classes
+        # infer spatial size from the dataset's NHWC images (H); default 32 if unavailable
+        try:
+            input_size = int(dataset.x_train.shape[1])
+        except Exception:
+            input_size = 32
         model = Cifar100Net(n_classes=n_classes, activation=activation,
                             dropout_1_rate=dropout_1_rate,
                             dropout_2_rate=dropout_2_rate,
-                            batch_norm=batch_norm)
+                            batch_norm=batch_norm, input_size=input_size)
         # keras l2(reg_factor) adds reg_factor * ||w||^2 to the loss;
         # torch weight_decay adds wd * w to the gradient, so wd = 2 * reg_factor
         model.weight_decay = 2 * reg_factor

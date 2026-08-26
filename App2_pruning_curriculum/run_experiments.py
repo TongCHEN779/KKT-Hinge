@@ -111,8 +111,8 @@ def restore_patch(orig_load_ds, orig_load_order, orig_balance):
     main_train_networks.balance_order = orig_balance
 
 def run_experiment_wrapper(args, coreset_indices, output_path, curriculum_mode):
-    # write model / history under the shared external output dir
-    output_path = os.path.join(args.output_dir, output_path)
+    # write per-run history under DSV/curri_history
+    output_path = os.path.join(args.history_dir, output_path)
     total_samples = len(coreset_indices)
     batch_sz = min(args.batch_size, max(10, total_samples // 10)) 
     eval_freq = min(args.test_each, max(5, total_samples // 10))
@@ -134,6 +134,9 @@ def run_experiment_wrapper(args, coreset_indices, output_path, curriculum_mode):
     finally:
         restore_patch(orig_ds, orig_ord, orig_bal)
 
+ZOOM_LO, ZOOM_HI = 300, 600   # eval-step window plotted (zoomed view of the converged region)
+
+
 def plot_results(dataset_name, history_files, title, out_filename):
     plt.figure(figsize=(12, 7))
     plt.title(title, fontsize=14)
@@ -147,12 +150,15 @@ def plot_results(dataset_name, history_files, title, out_filename):
             history = pickle.load(f)
         
         # Read exact batch numbers saved dynamically during training loop
-        x_batches = history.get("batch_num", []) 
+        x_batches = history.get("batch_num", [])
         acc_values = history.get("val_acc", []) if isinstance(history, dict) else np.mean([i.get("val_acc", []) for i in history], axis=0)
 
         if len(acc_values) > 0:
             if len(x_batches) == 0:
                 x_batches = np.linspace(0, max(len(acc_values)*50, 1), len(acc_values))
+            # zoom to eval-steps [300:600] for a clearer view of the converged region
+            x_batches = np.asarray(x_batches)[ZOOM_LO:ZOOM_HI]
+            acc_values = np.asarray(acc_values)[ZOOM_LO:ZOOM_HI]
             plt.plot(x_batches, acc_values, label=style["label"], color=style["color"], linestyle=style["linestyle"], linewidth=2.5)
 
     plt.grid(True, linestyle=":", alpha=0.6)
@@ -169,13 +175,20 @@ if __name__ == "__main__":
     _here = os.path.dirname(os.path.abspath(__file__))
     parser.add_argument("--data_root", default=os.path.join(_here, "..", "data"),
                         help="dataset root (shared DSV/data); downloaded once, reused by all apps")
-    parser.add_argument("--scores_dir", default=os.path.join(_here, "..", "results"),
-                        help="folder holding the DSV score files (App1's results/<dataset>/result.pt)")
+    parser.add_argument("--score", default="exact", choices=["exact", "proxy"],
+                        help="which DSV score root under ../results to use (results/<score>/<dataset>)")
+    parser.add_argument("--scores_dir", default=None,
+                        help="override the score folder (default: ../results/<--score>)")
     parser.add_argument("--scores_file", default=None,
                         help="explicit DSV score file (.pt or .npy); if omitted, auto-resolved "
                              "for --dataset under --scores_dir")
-    parser.add_argument("--output_dir", default=os.path.join(_here, "..", "checkpoints"),
-                        help="where run outputs (model / history) are written (shared DSV/checkpoints)")
+    parser.add_argument("--history_dir", default=None,
+                        help="per-run history files (default: ../curri_history/<--score>)")
+    parser.add_argument("--plots_dir", default=None,
+                        help="comparison plots (default: ../curri_plots/<--score>)")
+    parser.add_argument("--net", default="dsv", choices=["dsv", "stvgg"],
+                        help="model architecture: dsv = shared App1 net (CIFAR10Net/MNISTNet); "
+                             "stvgg = the original Cifar100Net (small VGG)")
     parser.add_argument("--epochs", type=int, default=140)
     parser.add_argument("--prune_ratio", type=float, default=0.10, help="Fraction of data to drop for coresets (e.g., 0.10 for 10%)")
     parser.add_argument("--batch_size", type=int, default=100)
@@ -184,15 +197,26 @@ if __name__ == "__main__":
     parser.add_argument("--repeats", type=int, default=1)
     args = parser.parse_args()
 
-    # Point the training engine at the same external data / scores folders.
+    # Resolve the score root (results/exact or results/proxy) and point the engine at it.
+    if args.scores_dir is None:
+        args.scores_dir = os.path.join(_here, "..", "results", args.score)
+    # history / plots go to <base>/<score>/<net>  (e.g. curri_plots/exact/stVGG)
+    net_tag = {"stvgg": "stVGG", "dsv": "dsv_model"}.get(args.net, args.net)
+    if args.history_dir is None:
+        args.history_dir = os.path.join(_here, "..", "curri_history", args.score, net_tag)
+    if args.plots_dir is None:
+        args.plots_dir = os.path.join(_here, "..", "curri_plots", args.score, net_tag)
     main_train_networks.DATA_ROOT  = os.path.abspath(args.data_root)
     main_train_networks.SCORES_DIR = os.path.abspath(args.scores_dir)
-    os.makedirs(args.output_dir, exist_ok=True)
+    main_train_networks.NET_KIND   = args.net                    # dsv | stvgg
+    os.makedirs(args.history_dir, exist_ok=True)
+    os.makedirs(args.plots_dir, exist_ok=True)
     scores_file = args.scores_file or main_train_networks.resolve_scores_path(
         args.dataset, args.scores_dir)
     print(f"[paths] data_root={main_train_networks.DATA_ROOT}")
-    print(f"[paths] scores_file={scores_file}")
-    print(f"[paths] output_dir={os.path.abspath(args.output_dir)}")
+    print(f"[paths] score={args.score}  scores_file={scores_file}")
+    print(f"[paths] history_dir={os.path.abspath(args.history_dir)}  "
+          f"plots_dir={os.path.abspath(args.plots_dir)}  net={args.net}")
 
     orig_ds = main_train_networks.load_dataset(args.dataset)
     labels = np.array(orig_ds.y_train if hasattr(orig_ds, 'y_train') else orig_ds.targets)
@@ -216,7 +240,7 @@ if __name__ == "__main__":
         for name, idxs, path, mode in configs:
             run_experiment_wrapper(args, idxs, path, mode)
 
-        od = args.output_dir
+        od = args.history_dir
         h_map = {
             os.path.join(od, f"{args.dataset}_full_standard_history"): {"label": "Full - Standard", "color": "blue", "linestyle": "--"},
             os.path.join(od, f"{args.dataset}_full_curriculum_history"): {"label": "Full - Curriculum", "color": "blue", "linestyle": "-"},
@@ -225,7 +249,8 @@ if __name__ == "__main__":
             os.path.join(od, f"{args.dataset}_dsv_standard_history"): {"label": "DSV - Standard", "color": "crimson", "linestyle": "--"},
             os.path.join(od, f"{args.dataset}_dsv_curriculum_history"): {"label": "DSV - Curriculum", "color": "crimson", "linestyle": "-"},
         }
-        plot_results(args.dataset, h_map, f"Pruning vs Curriculum ({args.dataset})", f"comparison_{args.dataset}_6way.png")
+        plot_results(args.dataset, h_map, f"Pruning vs Curriculum ({args.dataset})",
+                     os.path.join(args.plots_dir, f"comparison_{args.dataset}_6way.png"))
 
     elif args.experiment == "chunk":
         full_idx = np.arange(total_samples)
@@ -243,11 +268,12 @@ if __name__ == "__main__":
         for name, idxs, path in configs:
             run_experiment_wrapper(args, idxs, path, "vanilla")
 
-        od = args.output_dir
+        od = args.history_dir
         h_map = {
             os.path.join(od, f"{args.dataset}_chunk_full_history"): {"label": "Full Dataset", "color": "blue", "linestyle": "--"},
             os.path.join(od, f"{args.dataset}_chunk_top_history"): {"label": "Pruned Top 10%", "color": "crimson", "linestyle": "-"},
             os.path.join(od, f"{args.dataset}_chunk_mid_history"): {"label": "Pruned Mid 10%", "color": "darkorange", "linestyle": "-"},
             os.path.join(od, f"{args.dataset}_chunk_bot_history"): {"label": "Pruned Bot 10%", "color": "forestgreen", "linestyle": "-"},
         }
-        plot_results(args.dataset, h_map, f"DSV Chunk Ablation ({args.dataset})", f"comparison_{args.dataset}_chunk.png")
+        plot_results(args.dataset, h_map, f"DSV Chunk Ablation ({args.dataset})",
+                     os.path.join(args.plots_dir, f"comparison_{args.dataset}_chunk.png"))

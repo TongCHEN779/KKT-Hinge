@@ -13,7 +13,7 @@ We reuse App2's `chunk` experiment, which already trains Full and the Top / Midd
 gap for each region -- so the "forgettability of different coresets" falls straight out of the
 pruning curves you already ran.
 
-Inputs.  App2 writes pickled histories to its --output_dir (default DSV/checkpoints) as
+Inputs.  App2 writes pickled histories to ../curri_history/<score>/<net>/ as
     <dataset>_chunk_full_history, _chunk_top_history, _chunk_mid_history, _chunk_bot_history
 each a dict with a `val_acc` curve (fraction).  Point --results-dir at that folder.
 
@@ -120,8 +120,9 @@ if __name__ == "__main__":
     p.add_argument("--dataset", default="cifar10")
     p.add_argument("--datasets", type=lambda s: [d.strip() for d in s.split(",")], default=None,
                    help="comma list to compare several datasets at once (overrides --dataset)")
-    p.add_argument("--results-dir", dest="results_dir", default="../checkpoints",
-                   help="folder with App2's *_chunk_*_history files (App2's --output_dir)")
+    p.add_argument("--results-dir", dest="results_dir", default="../curri_history/exact/dsv_model",
+                   help="folder with App2's *_chunk_*_history files "
+                        "(App2's --history_dir, i.e. ../curri_history/<score>/<net>)")
     p.add_argument("--metric", choices=["final", "best"], default="final",
                    help="scalar taken from each val-accuracy curve")
     p.add_argument("--ratio", default="10%", help="label for the chunk size (App2 chunk uses 10%)")

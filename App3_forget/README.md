@@ -30,19 +30,19 @@ Interpretation by region:
 
 ```
 cd ../App2_pruning_curriculum
-python run_experiments.py chunk --dataset cifar10 --epochs 140
+python run_experiments.py chunk --dataset cifar10 --score exact --net dsv --epochs 140
 ```
 
-This writes the history files to App2's `--output_dir` (default `../checkpoints`, i.e.
-`DSV/checkpoints`):
+This writes the history files to `../curri_history/<score>/<net>/` (e.g.
+`curri_history/exact/dsv_model/`):
 `cifar10_chunk_full_history`, `_chunk_top_history`, `_chunk_mid_history`, `_chunk_bot_history`.
 
 ## Run
 
 ```
-python forgettability.py --dataset cifar10
-python forgettability.py --dataset cifar10 --results-dir ../checkpoints --metric best --latex forget.tex
-python forgettability.py --datasets cifar10,mnist        # compare several datasets
+python forgettability.py --dataset cifar10                         # default ../curri_history/exact/dsv_model
+python forgettability.py --dataset cifar10 --results-dir ../curri_history/exact/stVGG --metric best --latex forget.tex
+python forgettability.py --datasets cifar10,cifar100              # compare several datasets
 ```
 
 Prints the per-region accuracy and `F`, and saves a bar chart (`forgettability.png`); add
@@ -50,7 +50,8 @@ Prints the per-region accuracy and `F`, and saves a bar chart (`forgettability.p
 
 ## Flags
 * `--dataset` / `--datasets`: dataset(s) to analyse (default cifar10)
-* `--results-dir`: folder with App2's `*_chunk_*_history` files (default `../checkpoints`)
+* `--results-dir`: App2's `*_chunk_*_history` folder (default `../curri_history/exact/dsv_model`;
+  point it at the specific `<score>/<net>` setting you want)
 * `--metric`: `final` (last eval) or `best` (max) test accuracy from each curve (default `final`)
 * `--ratio`: label for the chunk size (App2's `chunk` uses 10%)
 * `--out` / `--csv` / `--latex`: output paths

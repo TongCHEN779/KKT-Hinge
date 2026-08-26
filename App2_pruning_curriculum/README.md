@@ -17,25 +17,28 @@ boundary scores from App1. Everything runs through one CLI: `run_experiments.py`
 
 So **DSV decides membership, Inception decides sequence** — the two scores compose cleanly.
 
-## Model architecture
-Training uses the **shared DSV architectures** in `../dsv_models.py` (the same ones App1 uses):
-`CIFAR10Net` for cifar10/cifar100/svhn, `MNISTNet` for mnist/fashion_mnist, `feature_dim=128`.
-App2 standardises grayscale to 3 channels (its Inception curriculum needs RGB), so models are
-built with `in_channels=3`. This makes App2's pruned-dataset results **architecture-matched** to
-App1's coreset results. (The old `Cifar100Net`/stVGG in `models/cifar100_model.py` is unused.)
+## Model architecture (`--net`)
+* `--net dsv` (default) — the **shared DSV architectures** in `../dsv_models.py` (same as App1):
+  `CIFAR10Net` for cifar10/cifar100/svhn, `MNISTNet` for mnist/fashion_mnist, `feature_dim=128`,
+  `in_channels=3`. Makes App2's results **architecture-matched** to App1's coresets.
+* `--net stvgg` — the original `Cifar100Net` (small VGG) in `models/cifar100_model.py`; its
+  classifier auto-sizes to the input resolution, so it runs on 28×28 and 32×32 datasets.
+
+Curriculum helps the weaker stVGG more than the stronger CIFAR10Net — expect the two nets to tell
+different curriculum/pruning stories (a genuine, regime-dependent effect).
 
 ## Shared folders (outside App2)
-Data, DSV scores, and model output are read/written from shared folders at the **DSV root** (one
-level above this app), resolved relative to the app so they work from any working directory:
+Data, scores, and outputs live at the **DSV root**, resolved relative to the app (work from any cwd):
 
 * `--data_root`  → `../data`  (shared `DSV/data`; datasets download here once)
-* `--scores_dir` → `../results` (App1's `solve_kkt_qp.py` writes `results/<dataset>/result.pt` here)
-* `--output_dir` → `../checkpoints` (shared `DSV/checkpoints`; run models/histories saved here)
+* `--score {exact,proxy}` → picks the score root `../results/<score>/<dataset>/result.pt`
+  (`--scores_dir` overrides explicitly)
+* `--history_dir` → `../curri_history/<score>/<net>` (per-run `.pkl` histories)
+* `--plots_dir`   → `../curri_plots/<score>/<net>` (comparison `.png`s)
 
-DSV score files are auto-resolved for `--dataset`: `<scores_dir>/<dataset>/result.pt`, then
-`result_<dataset>.pt`, then `c_qp_<dataset>.npy` (finally the same names inside this app, for
-back-compat). Both `.pt` (key `c`) and `.npy` are accepted. Override with the flags above, the
-`DSV_DATA_ROOT` / `DSV_SCORES_DIR` env vars, or an explicit `--scores_file`.
+`<net>` is `stVGG` or `dsv_model`, so every (score × net) setting writes to its own folder and
+never overwrites another. Score files are auto-resolved for `--dataset` (`.pt` with key `c`, or
+`.npy`); override with `--scores_file` or the `DSV_DATA_ROOT` / `DSV_SCORES_DIR` env vars.
 
 ## Files
 
@@ -50,7 +53,7 @@ back-compat). Both `.pt` (key `c`) and `.npy` are accepted. Override with the fl
 | `models/inception.py`, `cache.py`, `download.py` | Inception backbone + transfer-value cache/download |
 | `classic_nets_imagenet.py` | torchvision backbones (vgg/resnet/inception) |
 | `datasets/standardized_datasets.py` | `UniversalDataset` wrapper (unifies datasets, 3-channel) |
-| `models/cifar100_model.py` | legacy stVGG (no longer used for training) |
+| `models/cifar100_model.py` | stVGG (`Cifar100Net`), used when `--net stvgg` |
 
 ## Supported datasets
 `mnist`, `fashion_mnist`, `svhn`, `cifar10`, `cifar100`, `imagenet` (ImageNet needs manual download).
@@ -60,25 +63,25 @@ back-compat). Both `.pt` (key `c`) and `.npy` are accepted. Override with the fl
 **6-way comparison** — {Full, Random coreset, DSV coreset} × {Vanilla, Curriculum}:
 
 ```
-python run_experiments.py 6way --dataset cifar10 --optimizer adam --epochs 140 --prune_ratio 0.10
+python run_experiments.py 6way --dataset cifar10 --score exact --net dsv --epochs 140 --prune_ratio 0.10
 ```
 
 **Chunk ablation** — vanilla training, dropping the Top / Middle / Bottom 10% by DSV score:
 
 ```
-python run_experiments.py chunk --dataset cifar10 --optimizer adam --epochs 140
+python run_experiments.py chunk --dataset cifar10 --score exact --net stvgg --epochs 140
 ```
 
 ## Configuration flags
 * `--dataset`: target dataset (default: cifar10)
+* `--score`: `exact` or `proxy` score root under `../results` (default: exact)
+* `--net`: `dsv` (shared App1 net) or `stvgg` (default: dsv)
 * `--optimizer`: adam or sgd (default: adam)
 * `--prune_ratio`: fraction of data to drop for the coresets (default: 0.10)
-* `--scores_file`: explicit DSV scores file (.pt or .npy); auto-resolved under `--scores_dir` if omitted
-* `--data_root`: dataset root (default: `../data`)
-* `--scores_dir`: folder holding DSV score files (default: `../results`)
-* `--output_dir`: where run models/histories are saved (default: `../checkpoints`)
+* `--scores_file` / `--scores_dir` / `--data_root` / `--history_dir` / `--plots_dir`: path overrides
 * `--epochs`, `--batch_size`, `--test_each`, `--repeats`: standard training knobs
 
-## Outputs
-1. `.pkl` history files (raw metrics per evaluation step) under `--output_dir`.
-2. `.png` comparison plots of test-accuracy curves vs. total training batches.
+## Outputs (per score × net)
+1. `.pkl` history files under `../curri_history/<score>/<net>/`.
+2. `.png` comparison plots under `../curri_plots/<score>/<net>/`. The plot shows a **zoomed**
+   view (eval-steps `[300:600]`, set by `ZOOM_LO`/`ZOOM_HI` in `run_experiments.py`).
