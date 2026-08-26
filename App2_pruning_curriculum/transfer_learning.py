@@ -19,13 +19,18 @@ import classic_nets_imagenet
 
 # download the models / datasets
 def get_transfer_values_inception(dataset):
-    data_dir = r'./data/'
-    models.inception.data_dir = os.path.join(data_dir, 'inception/')
-    dataset.data_dir = os.path.join(data_dir, dataset.name + r'/')
-    if not os.path.exists(dataset.data_dir):
-        os.mkdir(dataset.data_dir)
+    # Extract the shared data root assigned by main_train_networks
+    base_dir = os.path.dirname(dataset.data_dir.rstrip('/\\')) if hasattr(dataset, 'data_dir') else r'./data/'
+    
+    models.inception.data_dir = os.path.join(base_dir, 'inception/')
+    dataset.data_dir = os.path.join(base_dir, dataset.name + r'/')
+    
+    # Safely create all nested parent folders without crashing
+    os.makedirs(dataset.data_dir, exist_ok=True)
+    os.makedirs(models.inception.data_dir, exist_ok=True)
+    
     models.inception.maybe_download()
-#    dataset.maybe_download()
+    #    dataset.maybe_download()
     
     #load the inception model
     model = models.inception.Inception()
@@ -68,7 +73,6 @@ def get_transfer_values_inception(dataset):
                                                   images=images_test,
                                                   model=model)
     return transfer_values_train, transfer_values_test
-
 
 def get_transfer_values_classic_networks(dataset, network_name):
 

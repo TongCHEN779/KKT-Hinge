@@ -4,6 +4,9 @@ cleaned_curr_learning_setup/result_cifar100.pt
 curriculum_learning_pytorch/data/
 cleaned_curr_learning_setup/data/
 
+App2_pruning_curriculum/result.pt
+
+data/
 
 __pycache__/
 *.pyc

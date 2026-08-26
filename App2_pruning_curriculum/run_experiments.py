@@ -123,8 +123,8 @@ def run_experiment_wrapper(args, coreset_indices, output_path, curriculum_mode):
         optimizer=args.optimizer, curriculum=curriculum_mode, batch_size=batch_sz,
         num_epochs=args.epochs, learning_rate=0.0003 if args.optimizer == "adam" else 0.12,
         lr_decay_rate=1.1, minimal_lr=1e-5 if args.optimizer == "adam" else 1e-3,
-        lr_batch_size=700, batch_increase=pool_expand_freq, increase_amount=1.9,
-        starting_percent=batch_sz/total_samples, order="inception", test_each=eval_freq,
+        lr_batch_size=700, batch_increase=20, increase_amount=1.15,
+        order="inception", test_each=eval_freq,
         repeats=args.repeats, balance=True
     )
     

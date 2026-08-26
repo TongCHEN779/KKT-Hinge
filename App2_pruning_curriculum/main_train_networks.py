@@ -59,46 +59,57 @@ def resolve_scores_path(dataset_name, scores_dir=None, aligned=False):
         f"or pass --scores_file explicitly.")
 
 
-def exponent_decay_lr_generator(decay_rate, minimum_lr, batch_to_decay):
-    cur_lr = None
-    def exponent_decay_lr(initial_lr, batch, history):
-        nonlocal cur_lr
-        if batch == 0:
-            cur_lr = initial_lr
-        if (batch % batch_to_decay) == 0 and batch !=0:
-            new_lr = cur_lr / decay_rate
-            cur_lr = max(new_lr, minimum_lr)
-        return cur_lr
-    return exponent_decay_lr
-
-def exponent_data_function_generator(dataset, order, batches_to_increase,
-                                     increase_amount, starting_percent,
-                                     batch_size=100):
-
-    size_data = dataset.x_train.shape[0]
+def build_dynamic_schedulers(args, dataset, order):
+    size_train = dataset.x_train.shape[0]
     
-    cur_percent = 1
-    cur_data_x = dataset.x_train
-    cur_data_y = dataset.y_test_labels
+    # Dynamically scale parameters based on the dataset size
+    # Ensures at least 20% or 5,000 samples to prevent early overfitting on the regularized model
+    start_pct = max(0.20, 5000 / size_train)
+    inc_amt = getattr(args, 'increase_amount', 1.15) 
+    b_inc = getattr(args, 'batch_increase', max(20, size_train // (args.batch_size * 2)))
     
+    # Shared state links the data pacing to the learning rate
+    state = {
+        "percent": start_pct if args.curriculum not in ["None", "vanilla"] else 1.0, 
+        "batches_at_full": 0, 
+        "cur_lr": args.learning_rate
+    }
     
     def data_function(x, y, batch, history, model):
-        nonlocal cur_percent, cur_data_x, cur_data_y
+        if args.curriculum in ["None", "vanilla"]:
+            return x, y
+            
+        # Smoothly increase the dataset size
+        if batch > 0 and batch % b_inc == 0:
+            state["percent"] = min(state["percent"] * inc_amt, 1.0)
         
-        if batch % batches_to_increase == 0:
-            if batch == 0:
-                percent = starting_percent
-            else:
-                percent = min(cur_percent*increase_amount, 1)
-            if percent != cur_percent:
-                cur_percent = percent
-                data_limit = int(np.ceil(size_data * percent))
-                new_data = order[:data_limit]
-                cur_data_x = dataset.x_train[new_data, :, :, :]
-                cur_data_y = dataset.y_train_labels[new_data, :]               
-        return cur_data_x, cur_data_y
-
-    return data_function
+        # Track batches trained at 100% capacity
+        if state["percent"] == 1.0:
+            state["batches_at_full"] += 1
+            
+        limit = int(np.ceil(size_train * state["percent"]))
+        new_data = order[:limit]
+        
+        # Fixes the old bug: correctly returns training labels instead of test labels
+        return dataset.x_train[new_data], dataset.y_train_labels[new_data]
+        
+    def lr_scheduler(initial_lr, batch, history):
+        if args.curriculum in ["None", "vanilla"]:
+            if batch > 0 and batch % args.lr_batch_size == 0:
+                state["cur_lr"] = max(state["cur_lr"] / args.lr_decay_rate, args.minimal_lr)
+            return state["cur_lr"]
+            
+        # Curriculum logic: freeze LR decay until dataset is fully unlocked
+        if state["percent"] < 1.0:
+            return initial_lr
+            
+        # Only decay based on batches trained AT 100% capacity
+        if state["batches_at_full"] > 0 and state["batches_at_full"] % args.lr_batch_size == 0:
+            state["cur_lr"] = max(state["cur_lr"] / args.lr_decay_rate, args.minimal_lr)
+            
+        return state["cur_lr"]
+        
+    return data_function, lr_scheduler
 
 def order_by_loss(dataset, model):
     size_train = len(dataset.y_train)
@@ -123,23 +134,7 @@ def balance_order(order, dataset):
     return new_order
 
 
-def data_function_from_input(curriculum, batch_size,
-                             dataset, order, batch_increase,
-                             increase_amount, starting_percent):
-    if curriculum == "random":
-        np.random.shuffle(order)
-        
-    if curriculum == "None" or curriculum == "vanilla":
-        data_function = train_pytorch_model.basic_data_function
-    elif curriculum in ["curriculum", "vanilla", "anti", "random"]:
-        data_function = exponent_data_function_generator(dataset, order, batch_increase, increase_amount,
-                                                         starting_percent, batch_size=batch_size)
-        
-    else:
-        print("unsupprted condition (not vanilla/curriculum/random/anti)")
-        print("got the value:", curriculum)
-        raise ValueError
-    return data_function
+
 
 
 from datasets.standardized_datasets import UniversalDataset
@@ -397,18 +392,13 @@ def run_expriment(args):
     size_train = dataset.x_train.shape[0]
     num_batches = (args.num_epochs * size_train) // args.batch_size
 
-    lr_scheduler = exponent_decay_lr_generator(args.lr_decay_rate,
-                                               args.minimal_lr,
-                                               args.lr_batch_size)
     order = load_order(args.order, dataset)
-
     order = balance_order(order, dataset)    
     
     if args.curriculum == "anti":
         order = np.flip(order, 0)
     elif args.curriculum == "random":
         np.random.shuffle(order)
-        
     elif (args.curriculum not in ["None", "curriculum", "vanilla"]):
         print("--curriculum value of %s is not supported!" % args.curriculum)
         raise ValueError
@@ -421,16 +411,11 @@ def run_expriment(args):
     
     ## start expriment
     start_time_all = time.time()
-    histories =[]
+    histories = []
     for repeat in range(args.repeats):
         
-        data_function = data_function_from_input(args.curriculum,
-                                                 args.batch_size,
-                                                 dataset,
-                                                 order,
-                                                 args.batch_increase,
-                                                 args.increase_amount,
-                                                 args.starting_percent)
+        # --- NEW CODE: Initialize dynamic schedulers here ---
+        data_function, lr_scheduler = build_dynamic_schedulers(args, dataset, order)
         
         print("starting repeat number: " + str(repeat + 1))
         model = model_lib.build_classifier_model(dataset)
@@ -439,8 +424,6 @@ def run_expriment(args):
                                           initial_lr=args.learning_rate,
                                           loss='categorical_crossentropy',
                                           optimizer=getattr(args, "optimizer", "sgd"))
-
-
 
         history = train_pytorch_model.train_model_batches(model,
                                                         dataset,
@@ -453,9 +436,7 @@ def run_expriment(args):
 
         histories.append(history)
         
-        
     print("time all: --- %s seconds ---" % (time.time() - start_time_all))
-    
     
     combined_history = combine_histories(histories)
     
